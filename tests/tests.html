@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://generativelanguage.googleapis.com;">
+  <title>Lost &amp; Found Detective — Test Suite</title>
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Skip to test results</a>
+
+  <div class="app-shell">
+    <header class="hero-header">
+      <div class="hero-top">
+        <div class="brand-block">
+          <div>
+            <h1>Lost &amp; Found Detective — Test Suite</h1>
+            <p class="tagline">Client-side unit &amp; integration assertions (works via file:// with zero dependencies)</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <a href="../index.html" class="icon-btn">Open App</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main-content" class="main-content" tabindex="-1">
+      <section class="panel" aria-labelledby="results-heading">
+        <div class="test-summary">
+          <div>
+            <h2 id="results-heading">Test Results</h2>
+            <p id="test-summary-text" class="muted" aria-live="polite">Running test suite...</p>
+          </div>
+          <button type="button" id="btn-rerun-tests" class="btn btn-primary btn-sm">Re-run Tests</button>
+        </div>
+
+        <div id="test-results" class="test-list" aria-live="polite"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Load project modules in exact dependency order -->
+  <script src="../js/constants.js"></script>
+  <script src="../js/storage.js"></script>
+  <script src="../js/imageAgent.js"></script>
+  <script src="../js/matcher.js"></script>
+  <script src="../js/agents.js"></script>
+  <script src="../js/demo.js"></script>
+  <script src="tests.js"></script>
+</body>
+</html>

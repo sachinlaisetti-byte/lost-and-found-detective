@@ -29,3 +29,14 @@
 > - Notifier Agent (`js/agents.js`)
 > - Recovery Agent (`js/agents.js`)
 > - Coordinator Agent (`js/agents.js`)
+
+## Refactoring & Evaluation Hardening Prompt
+
+> Improve the project to meet these evaluation areas. Do not rewrite working features; only add or refactor. Keep it plain HTML/CSS/JS with no npm, and do not run git commands.
+>
+> 1. **TESTING**: create `tests/tests.html` (open by double-click) with a tiny built-in assert runner that loads the project's js files and shows green/red pass/fail results on the page. Write at least 20 tests covering: matcher scoring (strong match, near-miss, no match, time order, synonyms), fuzzy answer comparison, verifier pass/lock rules (2 of 3 passes, 3 wrong attempts lock), contact masking, input sanitization, duplicate detection, and status transitions. Add a "How to run tests" section to the README.
+> 2. **SECURITY**: escape all user-provided text before rendering (use `textContent` or an `escapeHTML` helper; never put user data into `innerHTML` or inline event handlers). Validate uploads (only jpeg/png/webp, max 5 MB) and form fields (length limits, trimmed). Add a Content-Security-Policy meta tag (`script-src 'self'; img-src 'self' data:; connect-src https://generativelanguage.googleapis.com`). Never log or display the API key. Settings must warn that the key stays only in this browser. Wrap all `localStorage` access in `try/catch`.
+> 3. **ACCESSIBILITY**: semantic landmarks (`header`, `nav`, `main`), skip-to-content link, `role=tablist/tab/tabpanel` with arrow-key navigation, a label on every input, `aria-live` for the agent log and toasts, visible focus styles, WCAG AA contrast in both themes, `alt` text on images, `prefers-reduced-motion` support, and every feature usable by keyboard only.
+> 4. **EFFICIENCY AND CODE QUALITY**: the matcher compares only the new report against opposite-type reports; debounce text inputs; cap the log at 200 entries; keep one global namespace (`window.LFD`); put all weights and thresholds in a `constants.js` file; add short JSDoc comments to every function; no dead code.
+> 5. **README.md & PROMPTS.md**: `README.md` must have Chosen Vertical, Problem, Approach and Logic, How the Solution Works, Assumptions, Security, Accessibility, Testing, How to Run, How AI Was Used, Future Scope. Update `PROMPTS.md` with this prompt.
+

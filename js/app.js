@@ -1,15 +1,17 @@
 /**
- * app.js — UI controller, form handling, rendering, and live agent log updates.
+ * app.js — UI controller, keyboard tablist navigation, form validation, photo upload validation,
+ * and escaped DOM rendering under the single global namespace window.LFD.App.
  */
 (function (global) {
   'use strict';
 
-  const Storage = global.LFDStorage;
-  const Agents = global.Agents;
-  const MatcherEngine = global.MatcherEngine;
-  const ImageAnalyzer = global.ImageAnalyzer;
-  const DemoRunner = global.DemoRunner;
-  const esc = Storage.escapeHtml;
+  const LFD = global.LFD || (global.LFD = {});
+  const C = LFD.CONSTANTS;
+  const Storage = LFD.Storage;
+  const Agents = LFD.Agents;
+  const ImageAgent = LFD.ImageAgent;
+  const Demo = LFD.Demo;
+  const esc = Storage.escapeHTML;
 
   const state = {
     activeTab: 'dashboard',
@@ -22,6 +24,10 @@
     }
   };
 
+  /**
+   * Formats the current local time as YYYY-MM-DDTHH:MM for datetime-local inputs.
+   * @returns {string} Formatted local datetime string.
+   */
   function nowLocalDatetime() {
     const d = new Date();
     const pad = function (n) { return String(n).padStart(2, '0'); };
@@ -38,10 +44,15 @@
     );
   }
 
+  /**
+   * Formats an ISO or datetime-local string into a human-readable timestamp.
+   * @param {string} isoStr - Date string.
+   * @returns {string} Localized date-time label.
+   */
   function formatDisplayTime(isoStr) {
     if (!isoStr) return 'Unknown time';
     const d = new Date(isoStr);
-    if (isNaN(d.getTime())) return isoStr;
+    if (isNaN(d.getTime())) return String(isoStr);
     return d.toLocaleString(undefined, {
       month: 'short',
       day: 'numeric',
@@ -50,6 +61,11 @@
     });
   }
 
+  /**
+   * Formats an ISO timestamp to HH:MM:SS for the Agent Activity Log.
+   * @param {string} isoStr - ISO timestamp.
+   * @returns {string} Localized time string.
+   */
   function formatLogTime(isoStr) {
     const d = new Date(isoStr);
     if (isNaN(d.getTime())) return '';
@@ -60,11 +76,17 @@
     });
   }
 
+  /**
+   * Displays an accessible toast notification via textContent (never raw HTML).
+   * @param {string} message - Toast text.
+   * @param {string} [variant='info'] - Visual variant ('info', 'success', 'warning', 'error').
+   */
   function showToast(message, variant) {
     const container = document.getElementById('toast-container');
     if (!container) return;
     const toast = document.createElement('div');
     toast.className = 'toast toast-' + (variant || 'info');
+    toast.setAttribute('role', 'status');
     toast.textContent = message;
     container.appendChild(toast);
     global.setTimeout(function () {
@@ -75,6 +97,10 @@
     }, 3200);
   }
 
+  /**
+   * Applies Light or Dark theme attributes and updates UI toggle state.
+   * @param {string} theme - 'light' or 'dark'.
+   */
   function applyTheme(theme) {
     const mode = theme === 'dark' ? 'dark' : 'light';
     document.documentElement.setAttribute('data-theme', mode);
@@ -84,27 +110,46 @@
     if (icon) icon.textContent = mode === 'dark' ? '☀️' : '🌙';
   }
 
-  function switchTab(tabId) {
+  /**
+   * Switches active tab and updates ARIA tablist/tabpanel states.
+   * @param {string} tabId - Target tab identifier (e.g. 'dashboard').
+   * @param {boolean} [focusTab=false] - Whether to move keyboard focus to the selected tab.
+   */
+  function switchTab(tabId, focusTab) {
     state.activeTab = tabId;
-    const buttons = document.querySelectorAll('.tab-btn');
+    const buttons = document.querySelectorAll('[role="tab"]');
     for (let i = 0; i < buttons.length; i++) {
       const btn = buttons[i];
-      btn.classList.toggle('active', btn.getAttribute('data-tab') === tabId);
+      const isSelected = btn.getAttribute('data-tab') === tabId;
+      btn.classList.toggle('active', isSelected);
+      btn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+      btn.setAttribute('tabindex', isSelected ? '0' : '-1');
+      if (isSelected && focusTab) btn.focus();
     }
-    const screens = document.querySelectorAll('.screen');
+
+    const screens = document.querySelectorAll('[role="tabpanel"]');
     for (let j = 0; j < screens.length; j++) {
       const scr = screens[j];
-      scr.classList.toggle('active', scr.id === 'screen-' + tabId);
+      const isActive = scr.id === 'screen-' + tabId;
+      scr.classList.toggle('active', isActive);
+      if (isActive) {
+        scr.removeAttribute('hidden');
+      } else {
+        scr.setAttribute('hidden', '');
+      }
     }
     renderAll();
   }
 
+  /**
+   * Populates category/location dropdowns and sets default datetime values.
+   */
   function populateSelects() {
     const catSelects = [document.getElementById('lost-category'), document.getElementById('found-category')];
     catSelects.forEach(function (sel) {
       if (!sel) return;
       sel.innerHTML = '<option value="">Select category...</option>';
-      ImageAnalyzer.CAMPUS_CATEGORIES.forEach(function (cat) {
+      C.CAMPUS_CATEGORIES.forEach(function (cat) {
         const opt = document.createElement('option');
         opt.value = cat;
         opt.textContent = cat;
@@ -116,7 +161,7 @@
     locSelects.forEach(function (sel) {
       if (!sel) return;
       sel.innerHTML = '<option value="">Select campus location...</option>';
-      MatcherEngine.CAMPUS_LOCATIONS.forEach(function (loc) {
+      C.CAMPUS_LOCATIONS.forEach(function (loc) {
         const opt = document.createElement('option');
         opt.value = loc;
         opt.textContent = loc;
@@ -130,6 +175,11 @@
     if (foundDt && !foundDt.value) foundDt.value = nowLocalDatetime();
   }
 
+  /**
+   * Maps an agent name to its color-coding CSS class.
+   * @param {string} agentName - Agent display name.
+   * @returns {string} CSS class name.
+   */
   function agentClass(agentName) {
     const lower = (agentName || '').toLowerCase();
     if (lower.indexOf('image') !== -1) return 'agent-image';
@@ -140,6 +190,9 @@
     return 'agent-coordinator';
   }
 
+  /**
+   * Updates match, unread notification, and activity log badge counts.
+   */
   function updateBadges() {
     const matches = Storage.getMatches();
     const notifs = Storage.getNotifications();
@@ -161,6 +214,12 @@
     });
   }
 
+  /**
+   * Builds the escaped HTML card for a single item's 6-stage status timeline.
+   * @param {Object} item - Item report.
+   * @param {Object|undefined} linkedMatch - Linked match record if matched.
+   * @returns {string} Escaped HTML markup.
+   */
   function renderTimeline(item, linkedMatch) {
     const stages = Agents.TIMELINE_STAGES;
     const order = stages.map(function (s) { return s.key; });
@@ -209,7 +268,7 @@
       '<div class="timeline-card">' +
       '<div class="timeline-head">' +
       '<div class="timeline-item-meta">' +
-      '<span class="type-pill type-' + esc(item.type) + '">' + esc(item.type.toUpperCase()) + '</span>' +
+      '<span class="type-pill type-' + esc(item.type) + '">' + esc(String(item.type).toUpperCase()) + '</span>' +
       '<strong>' + esc(item.name) + '</strong>' +
       '<span class="muted small">• ' + esc(item.location) + ' • ' + esc(formatDisplayTime(item.datetime)) + '</span>' +
       '</div>' +
@@ -221,6 +280,9 @@
     );
   }
 
+  /**
+   * Renders Dashboard counts, item timelines, and recent agent log preview.
+   */
   function renderDashboard() {
     const items = Storage.getItems();
     const matches = Storage.getMatches();
@@ -267,7 +329,7 @@
         .map(function (entry) {
           return (
             '<div class="mini-log-item">' +
-            '<span class="agent-pill ' + agentClass(entry.agent) + '">' + esc(entry.agent) + '</span>' +
+            '<span class="agent-pill ' + esc(agentClass(entry.agent)) + '">' + esc(entry.agent) + '</span>' +
             '<span class="mini-log-msg">' + esc(entry.message) + '</span>' +
             '<span class="log-time">' + esc(formatLogTime(entry.timestamp)) + '</span>' +
             '</div>'
@@ -277,42 +339,60 @@
     }
   }
 
+  /**
+   * Renders an accessible SVG circular progress ring for match score percentage.
+   * @param {number} score - Match score 0..100.
+   * @param {string} tier - 'strong' or 'possible'.
+   * @returns {string} SVG ring markup.
+   */
   function renderMatchRing(score, tier) {
     const r = 28;
     const circ = 2 * Math.PI * r;
-    const offset = circ - (score / 100) * circ;
-    const ringColor = tier === 'strong' ? 'var(--success)' : 'var(--warning)';
+    const clamped = Math.max(0, Math.min(100, Number(score) || 0));
+    const offset = circ - (clamped / 100) * circ;
+    const ringClass = tier === 'strong' ? 'ring-strong' : 'ring-possible';
     return (
-      '<div class="score-ring" aria-label="Match score ' + score + ' percent">' +
-      '<svg width="70" height="70" viewBox="0 0 70 70">' +
-      '<circle cx="35" cy="35" r="' + r + '" stroke="var(--border)" stroke-width="6" fill="none"/>' +
-      '<circle cx="35" cy="35" r="' + r + '" stroke="' + ringColor + '" stroke-width="6" fill="none" ' +
+      '<div class="score-ring" aria-label="Match score ' + clamped + ' percent">' +
+      '<svg width="70" height="70" viewBox="0 0 70 70" aria-hidden="true">' +
+      '<circle class="ring-track" cx="35" cy="35" r="' + r + '" stroke-width="6" fill="none"/>' +
+      '<circle class="ring-value ' + ringClass + '" cx="35" cy="35" r="' + r + '" stroke-width="6" fill="none" ' +
       'stroke-dasharray="' + circ.toFixed(1) + '" stroke-dashoffset="' + offset.toFixed(1) + '" ' +
       'stroke-linecap="round" transform="rotate(-90 35 35)"/>' +
       '</svg>' +
-      '<span class="score-ring-text">' + score + '%</span>' +
+      '<span class="score-ring-text">' + clamped + '%</span>' +
       '</div>'
     );
   }
 
+  /**
+   * Renders one side (Lost or Found) of a Match card with validated image URI and escaped text.
+   * @param {Object} item - Lost or Found item report.
+   * @param {string} roleLabel - 'LOST' or 'FOUND'.
+   * @param {boolean} isVerified - Whether contacts are unlocked.
+   * @returns {string} Escaped HTML markup.
+   */
   function renderItemSide(item, roleLabel, isVerified) {
-    const photoSrc = item.photo || DemoRunner.generateCategorySvgDataUri(item.category, item.color);
+    const fallbackSvg = Demo.generateCategorySvgDataUri(item.category, item.color);
+    const photoSrc = Storage.isSafeDataImageUrl(item.photo) ? item.photo : fallbackSvg;
     const contactDisplay = isVerified
       ? (item.contactInfo ? item.contactName + ' (' + item.contactInfo + ')' : item.contactName)
       : item.contactName + ' (' + Storage.maskContact(item.contactInfo, item.contactName) + ')';
+
+    const statusSlug = String(item.status || 'reported').replace(/[^a-z_]/gi, '');
+    const statusLabel = statusSlug.replace(/_/g, ' ');
 
     return (
       '<div class="match-item-box">' +
       '<div class="match-item-head">' +
       '<span class="type-pill type-' + esc(item.type) + '">' + esc(roleLabel) + '</span>' +
-      '<span class="status-pill status-' + esc(item.status || 'reported') + '">' + esc((item.status || 'reported').replace(/_/g, ' ')) + '</span>' +
+      '<span class="status-pill status-' + esc(statusSlug) + '">' + esc(statusLabel) + '</span>' +
       '</div>' +
       '<div class="match-item-body">' +
-      '<img class="match-thumb" src="' + esc(photoSrc) + '" alt="' + esc(item.name) + '">' +
+      '<img class="match-thumb" src="' + esc(photoSrc) + '" alt="' + esc(roleLabel + ' item photo: ' + item.name) + '">' +
       '<div>' +
       '<h4>' + esc(item.name) + '</h4>' +
       '<p class="muted small">' + esc(item.category) + ' • ' + esc(item.color) + (item.brand ? ' • ' + esc(item.brand) : '') + '</p>' +
-      '<p class="muted small">📍 ' + esc(item.location) + ' • 🕒 ' + esc(formatDisplayTime(item.datetime)) + '</p>' +
+      '<p class="muted small">Location: ' + esc(item.location) + ' • Time: ' + esc(formatDisplayTime(item.datetime)) + '</p>' +
       '<p class="small">' + esc(item.description) + '</p>' +
       '<p class="small contact-line">Contact: <strong>' + esc(contactDisplay) + '</strong></p>' +
       '</div>' +
@@ -321,6 +401,9 @@
     );
   }
 
+  /**
+   * Renders the Autonomous Matches tab with side-by-side cards and progress-element breakdowns.
+   */
   function renderMatches() {
     const container = document.getElementById('matches-container');
     const matches = Storage.getMatches().slice().sort(function (a, b) {
@@ -331,7 +414,7 @@
     if (!matches.length) {
       container.innerHTML =
         '<div class="panel empty-state">' +
-        '<p>No matches found yet (minimum threshold: 45%). Report both lost and found items or load demo data.</p>' +
+        '<p>No matches found yet (minimum threshold: ' + C.THRESHOLDS.POSSIBLE_MATCH + '%). Report both lost and found items or load demo data.</p>' +
         '</div>';
       return;
     }
@@ -364,8 +447,8 @@
             return (
               '<div class="bd-row">' +
               '<span class="bd-label">' + esc(dim.label) + '</span>' +
-              '<div class="bd-bar"><div class="bd-fill" style="width:' + pct + '%"></div></div>' +
-              '<span class="bd-val">' + b.score + '/' + b.max + '</span>' +
+              '<progress class="bd-progress" value="' + pct + '" max="100" aria-label="' + esc(dim.label) + ' score ' + b.score + ' out of ' + b.max + '"></progress>' +
+              '<span class="bd-val">' + Number(b.score) + '/' + Number(b.max) + '</span>' +
               '</div>'
             );
           })
@@ -377,7 +460,7 @@
 
         let actionHtml = '';
         if (m.locked) {
-          actionHtml = '<span class="status-pill status-locked">Claim Locked (3 wrong attempts)</span>';
+          actionHtml = '<span class="status-pill status-locked">Claim Locked (' + C.THRESHOLDS.VERIFY_MAX_ATTEMPTS + ' wrong attempts)</span>';
         } else if (m.verificationStatus === 'recovered') {
           actionHtml =
             '<span class="status-pill status-recovered">Recovered • ' + esc(m.claimCode) + '</span>';
@@ -401,7 +484,7 @@
           '<div class="match-score-wrap">' +
           renderMatchRing(m.score, m.tier) +
           '<div>' +
-          '<span class="tier-badge tier-' + esc(m.tier) + '">' + tierLabel + '</span>' +
+          '<span class="tier-badge tier-' + esc(m.tier) + '">' + esc(tierLabel) + '</span>' +
           '<p class="muted small">Match ID: ' + esc(m.id) + '</p>' +
           '</div>' +
           '</div>' +
@@ -421,6 +504,9 @@
       .join('');
   }
 
+  /**
+   * Renders the Ownership Verification screen with 3 questions, attempt counter, and recovery card.
+   */
   function renderVerification() {
     const container = document.getElementById('verification-container');
     const matches = Storage.getMatches();
@@ -458,7 +544,7 @@
           ' (' +
           m.score +
           '% — ' +
-          m.verificationStatus.replace(/_/g, ' ') +
+          String(m.verificationStatus).replace(/_/g, ' ') +
           ')';
         return (
           '<option value="' + esc(m.id) + '"' + (m.id === match.id ? ' selected' : '') + '>' +
@@ -478,8 +564,8 @@
     let bodyHtml = '';
     if (match.locked) {
       bodyHtml =
-        '<div class="alert alert-danger">' +
-        '<strong>Claim Locked:</strong> 3 incorrect verification attempts were recorded for this match. Please visit the Campus Security Desk in person with student ID.' +
+        '<div class="alert alert-danger" role="alert">' +
+        '<strong>Claim Locked:</strong> ' + C.THRESHOLDS.VERIFY_MAX_ATTEMPTS + ' incorrect verification attempts were recorded for this match. Please visit the Campus Security Desk in person with student ID.' +
         '</div>';
     } else if (isVerified) {
       const ownerContact = lostItem.contactName + (lostItem.contactInfo ? ' — ' + lostItem.contactInfo : '');
@@ -504,10 +590,10 @@
       const wrong = match.wrongAttempts || 0;
       const attemptFeedback =
         state.lastVerifyResult && state.lastVerifyResult.matchId === match.id && !state.lastVerifyResult.passed
-          ? '<div class="alert alert-warning">Scored ' +
-            state.lastVerifyResult.score +
-            '/3 (need at least 2/3 to pass). Attempts remaining: ' +
-            (3 - wrong) +
+          ? '<div class="alert alert-warning" role="alert">Scored ' +
+            Number(state.lastVerifyResult.score) +
+            '/' + C.THRESHOLDS.VERIFY_TOTAL_QUESTIONS + ' (need at least ' + C.THRESHOLDS.VERIFY_PASS_SCORE + '/' + C.THRESHOLDS.VERIFY_TOTAL_QUESTIONS + ' to pass). Attempts remaining: ' +
+            (C.THRESHOLDS.VERIFY_MAX_ATTEMPTS - wrong) +
             '</div>'
           : '';
 
@@ -516,7 +602,7 @@
           return (
             '<div class="form-group">' +
             '<label for="verify-ans-' + idx + '">' + esc(q.prompt) + '</label>' +
-            '<input type="text" id="verify-ans-' + idx + '" required placeholder="' + esc(q.placeholder) + '">' +
+            '<input type="text" id="verify-ans-' + idx + '" maxlength="' + C.LIMITS.ANSWER_MAX + '" required placeholder="' + esc(q.placeholder) + '">' +
             '</div>'
           );
         })
@@ -524,8 +610,8 @@
 
       bodyHtml =
         '<div class="verify-meta-row">' +
-        '<span class="muted small">Pass requirement: <strong>2 of 3</strong> correct</span>' +
-        '<span class="attempt-pill">Wrong attempts: <strong>' + wrong + ' / 3</strong></span>' +
+        '<span class="muted small">Pass requirement: <strong>' + C.THRESHOLDS.VERIFY_PASS_SCORE + ' of ' + C.THRESHOLDS.VERIFY_TOTAL_QUESTIONS + '</strong> correct</span>' +
+        '<span class="attempt-pill">Wrong attempts: <strong>' + wrong + ' / ' + C.THRESHOLDS.VERIFY_MAX_ATTEMPTS + '</strong></span>' +
         '</div>' +
         attemptFeedback +
         '<form id="form-verify" data-match-id="' + esc(match.id) + '">' +
@@ -543,12 +629,15 @@
       '<div class="verify-pair-summary">' +
       '<div><strong>Lost:</strong> ' + esc(lostItem.name) + ' (' + esc(lostItem.location) + ')</div>' +
       '<div><strong>Found:</strong> ' + esc(foundItem.name) + ' (' + esc(foundItem.location) + ')</div>' +
-      '<div><strong>Match Score:</strong> ' + match.score + '%</div>' +
+      '<div><strong>Match Score:</strong> ' + Number(match.score) + '%</div>' +
       '</div>' +
       bodyHtml +
       '</div>';
   }
 
+  /**
+   * Renders the Notifications Inbox with masked/unlocked contact indicators.
+   */
   function renderNotifications() {
     const container = document.getElementById('notifications-container');
     const list = Storage.getNotifications();
@@ -590,16 +679,36 @@
       .join('');
   }
 
+  /**
+   * Creates a DOM log row using textContent so user-entered item names are never parsed as HTML.
+   * @param {Object} entry - Log entry object.
+   * @returns {HTMLDivElement} Log row element.
+   */
   function createLogRowElement(entry) {
     const row = document.createElement('div');
     row.className = 'log-entry';
-    row.innerHTML =
-      '<span class="log-time">' + esc(formatLogTime(entry.timestamp)) + '</span>' +
-      '<span class="agent-pill ' + agentClass(entry.agent) + '">' + esc(entry.agent) + '</span>' +
-      '<span class="log-message">' + esc(entry.message) + '</span>';
+
+    const timeSpan = document.createElement('span');
+    timeSpan.className = 'log-time';
+    timeSpan.textContent = formatLogTime(entry.timestamp);
+
+    const agentSpan = document.createElement('span');
+    agentSpan.className = 'agent-pill ' + agentClass(entry.agent);
+    agentSpan.textContent = entry.agent;
+
+    const msgSpan = document.createElement('span');
+    msgSpan.className = 'log-message';
+    msgSpan.textContent = entry.message;
+
+    row.appendChild(timeSpan);
+    row.appendChild(agentSpan);
+    row.appendChild(msgSpan);
     return row;
   }
 
+  /**
+   * Renders the persisted Agent Activity Log filtered by selected agent.
+   */
   function renderAgentLog() {
     const feed = document.getElementById('agent-log-feed');
     if (!feed) return;
@@ -614,22 +723,36 @@
     }
 
     feed.innerHTML = '';
-    // Newest at bottom or top? Show chronological feed with auto-scroll to latest
     logs.forEach(function (entry) {
       feed.appendChild(createLogRowElement(entry));
     });
     feed.scrollTop = feed.scrollHeight;
   }
 
+  /**
+   * Renders Settings screen without logging or displaying saved API keys in plaintext.
+   */
   function renderSettings() {
     const settings = Storage.getSettings();
     const keyInput = document.getElementById('setting-gemini-key');
+    const keyStatus = document.getElementById('setting-key-status');
+    const hasKey = Boolean(settings.geminiApiKey && settings.geminiApiKey.trim());
+
     if (keyInput && document.activeElement !== keyInput) {
-      keyInput.value = settings.geminiApiKey || '';
+      keyInput.value = '';
+      keyInput.placeholder = hasKey ? '•••••••• (key saved in this browser)' : 'Enter optional Gemini API key';
+    }
+    if (keyStatus) {
+      keyStatus.textContent = hasKey
+        ? 'Status: Gemini API key is saved locally in this browser.'
+        : 'Status: No API key saved (using offline local image analysis).';
     }
     applyTheme(settings.theme);
   }
 
+  /**
+   * Refreshes badges and the currently active screen.
+   */
   function renderAll() {
     updateBadges();
     if (state.activeTab === 'dashboard') renderDashboard();
@@ -640,6 +763,10 @@
     if (state.activeTab === 'settings') renderSettings();
   }
 
+  /**
+   * Clears inline validation messages for a report form.
+   * @param {string} prefix - 'lost' or 'found'.
+   */
   function clearFormErrors(prefix) {
     const errs = document.querySelectorAll('[id^="err-' + prefix + '-"]');
     for (let i = 0; i < errs.length; i++) {
@@ -647,23 +774,20 @@
     }
   }
 
+  /**
+   * Sets an inline field validation message safely using textContent.
+   * @param {string} id - Error span element ID.
+   * @param {string} msg - Error text.
+   */
   function setFieldError(id, msg) {
     const el = document.getElementById(id);
     if (el) el.textContent = msg;
   }
 
-  function isDuplicateReport(type, name, location, datetime) {
-    const normName = name.trim().toLowerCase();
-    return Storage.getItems().some(function (it) {
-      return (
-        it.type === type &&
-        (it.name || '').trim().toLowerCase() === normName &&
-        it.location === location &&
-        it.datetime === datetime
-      );
-    });
-  }
-
+  /**
+   * Attaches validated photo upload, compression, and Image Agent auto-fill to a form.
+   * @param {string} type - 'lost' or 'found'.
+   */
   function setupPhotoHandler(type) {
     const fileInput = document.getElementById(type + '-photo');
     const skeleton = document.getElementById(type + '-photo-skeleton');
@@ -675,13 +799,28 @@
 
     fileInput.addEventListener('change', async function (evt) {
       const file = evt.target.files && evt.target.files[0];
+      setFieldError('err-' + type + '-photo', '');
       if (!file) return;
+
+      const fileCheck = ImageAgent.validateImageFile(file);
+      if (!fileCheck.valid) {
+        fileInput.value = '';
+        state.draftPhotos[type] = { dataUrl: '', histogram: null };
+        previewWrap.classList.add('hidden');
+        setFieldError('err-' + type + '-photo', fileCheck.error);
+        showToast(fileCheck.error, 'error');
+        return;
+      }
 
       skeleton.classList.remove('hidden');
       previewWrap.classList.add('hidden');
 
       try {
-        const compressed = await ImageAnalyzer.compressImageFile(file, 400, 0.7);
+        const compressed = await ImageAgent.compressImageFile(
+          file,
+          C.LIMITS.PHOTO_MAX_DIM,
+          C.LIMITS.PHOTO_QUALITY
+        );
         const settings = Storage.getSettings();
         const descEl = document.getElementById(type + '-description');
         const analysis = await Agents.ImageAgent.analyze({
@@ -707,7 +846,6 @@
           '): ' +
           (detectedParts.length ? detectedParts.join(' • ') : 'Photo compressed');
 
-        // Auto-fill form fields
         const catEl = document.getElementById(type + '-category');
         const colorEl = document.getElementById(type + '-color');
         const brandEl = document.getElementById(type + '-brand');
@@ -717,10 +855,13 @@
         if (analysis.color && colorEl) colorEl.value = analysis.color;
         if (analysis.brand && brandEl && !brandEl.value) brandEl.value = analysis.brand;
         if (analysis.features && descEl && !descEl.value.trim()) {
-          descEl.value = analysis.features;
+          descEl.value = String(analysis.features).slice(0, C.LIMITS.DESC_MAX);
         }
         if (nameEl && !nameEl.value.trim() && (analysis.color || analysis.brand || analysis.category)) {
-          nameEl.value = [analysis.color, analysis.brand, analysis.category].filter(Boolean).join(' ');
+          nameEl.value = [analysis.color, analysis.brand, analysis.category]
+            .filter(Boolean)
+            .join(' ')
+            .slice(0, C.LIMITS.NAME_MAX);
         }
 
         skeleton.classList.add('hidden');
@@ -728,95 +869,114 @@
         showToast('Image compressed & analyzed by Image Agent.', 'success');
       } catch (err) {
         skeleton.classList.add('hidden');
-        showToast('Could not read that image file. Please try a valid JPG/PNG.', 'error');
+        fileInput.value = '';
+        showToast(err && err.message ? err.message : 'Could not process image.', 'error');
       }
     });
   }
 
+  /**
+   * Attaches debounced live field validation on text inputs to avoid redundant work while typing.
+   * @param {string} type - 'lost' or 'found'.
+   */
+  function setupDebouncedValidation(type) {
+    const rules = [
+      { id: type + '-name', errId: 'err-' + type + '-name', max: C.LIMITS.NAME_MAX, label: 'Item name' },
+      { id: type + '-color', errId: 'err-' + type + '-color', max: C.LIMITS.COLOR_MAX, label: 'Color' },
+      { id: type + '-brand', errId: 'err-' + type + '-brand', max: C.LIMITS.BRAND_MAX, label: 'Brand' },
+      { id: type + '-contact-name', errId: 'err-' + type + '-contact-name', max: C.LIMITS.CONTACT_NAME_MAX, label: 'Name' },
+      { id: type + '-contact-info', errId: 'err-' + type + '-contact-info', max: C.LIMITS.CONTACT_INFO_MAX, label: 'Contact info' },
+      { id: type + '-description', errId: 'err-' + type + '-description', max: C.LIMITS.DESC_MAX, label: 'Description' }
+    ];
+    if (type === 'found') {
+      rules.push({
+        id: 'found-hidden-details',
+        errId: 'err-found-hidden-details',
+        max: C.LIMITS.HIDDEN_MAX,
+        label: 'Hidden details'
+      });
+    }
+
+    rules.forEach(function (rule) {
+      const el = document.getElementById(rule.id);
+      if (!el) return;
+      const handler = Storage.debounce(function () {
+        const val = el.value.trim();
+        if (val.length > rule.max) {
+          setFieldError(rule.errId, rule.label + ' must be at most ' + rule.max + ' characters.');
+        } else {
+          setFieldError(rule.errId, '');
+        }
+      }, C.LIMITS.DEBOUNCE_MS);
+      el.addEventListener('input', handler);
+    });
+  }
+
+  /**
+   * Validates, checks duplicates, and submits a Lost or Found report.
+   * @param {string} type - 'lost' or 'found'.
+   */
   function handleReportSubmit(type) {
     clearFormErrors(type);
 
-    const name = document.getElementById(type + '-name').value.trim();
-    const category = document.getElementById(type + '-category').value.trim();
-    const color = document.getElementById(type + '-color').value.trim();
-    const brand = document.getElementById(type + '-brand').value.trim();
-    const location = document.getElementById(type + '-location').value.trim();
-    const datetime = document.getElementById(type + '-datetime').value.trim();
-    const contactName = document.getElementById(type + '-contact-name').value.trim();
-    const contactInfo = document.getElementById(type + '-contact-info').value.trim();
-    const description = document.getElementById(type + '-description').value.trim();
-    const hiddenRaw =
-      type === 'found' ? document.getElementById('found-hidden-details').value.trim() : '';
+    const validation = Storage.validateReportInput({
+      type: type,
+      name: document.getElementById(type + '-name').value,
+      category: document.getElementById(type + '-category').value,
+      color: document.getElementById(type + '-color').value,
+      brand: document.getElementById(type + '-brand').value,
+      location: document.getElementById(type + '-location').value,
+      datetime: document.getElementById(type + '-datetime').value,
+      contactName: document.getElementById(type + '-contact-name').value,
+      contactInfo: document.getElementById(type + '-contact-info').value,
+      description: document.getElementById(type + '-description').value,
+      hiddenRaw: type === 'found' ? document.getElementById('found-hidden-details').value : ''
+    });
 
-    let hasError = false;
-    if (!name) {
-      setFieldError('err-' + type + '-name', 'Please enter an item name.');
-      hasError = true;
-    }
-    if (!category) {
-      setFieldError('err-' + type + '-category', 'Please pick a category.');
-      hasError = true;
-    }
-    if (!color) {
-      setFieldError('err-' + type + '-color', 'Please enter the primary color.');
-      hasError = true;
-    }
-    if (!location) {
-      setFieldError('err-' + type + '-location', 'Please choose a campus location.');
-      hasError = true;
-    }
-    if (!datetime) {
-      setFieldError('err-' + type + '-datetime', 'Please enter date & time.');
-      hasError = true;
-    }
-    if (!contactName) {
-      setFieldError('err-' + type + '-contact-name', 'Please enter your name.');
-      hasError = true;
-    }
-    if (!description) {
-      setFieldError('err-' + type + '-description', 'Please provide a brief description.');
-      hasError = true;
-    }
-    if (type === 'found' && !hiddenRaw) {
-      setFieldError(
-        'err-found-hidden-details',
-        'Please enter at least one comma-separated hidden detail to protect ownership.'
-      );
-      hasError = true;
-    }
-
-    if (hasError) {
+    if (!validation.valid) {
+      const errMap = {
+        name: 'err-' + type + '-name',
+        category: 'err-' + type + '-category',
+        color: 'err-' + type + '-color',
+        brand: 'err-' + type + '-brand',
+        location: 'err-' + type + '-location',
+        datetime: 'err-' + type + '-datetime',
+        contactName: 'err-' + type + '-contact-name',
+        contactInfo: 'err-' + type + '-contact-info',
+        description: 'err-' + type + '-description',
+        hiddenDetails: 'err-found-hidden-details'
+      };
+      Object.keys(validation.errors).forEach(function (fieldKey) {
+        if (errMap[fieldKey]) setFieldError(errMap[fieldKey], validation.errors[fieldKey]);
+      });
       showToast('Please fix the highlighted form fields.', 'error');
       return;
     }
 
-    if (isDuplicateReport(type, name, location, datetime)) {
+    const cleaned = validation.cleaned;
+    if (Storage.isDuplicateReport(type, cleaned.name, cleaned.location, cleaned.datetime)) {
       showToast('Duplicate report detected (same name, location, and time).', 'warning');
       setFieldError('err-' + type + '-name', 'An identical report already exists for this location & time.');
       return;
     }
 
     const draft = state.draftPhotos[type];
-    const hiddenDetails = hiddenRaw
-      ? hiddenRaw.split(',').map(function (s) { return s.trim(); }).filter(Boolean)
-      : [];
-
-    const fallbackPhoto = DemoRunner.generateCategorySvgDataUri(category, color);
-    const photoToSave = draft.dataUrl || fallbackPhoto;
+    const fallbackPhoto = Demo.generateCategorySvgDataUri(cleaned.category, cleaned.color);
+    const photoToSave = Storage.isSafeDataImageUrl(draft.dataUrl) ? draft.dataUrl : fallbackPhoto;
 
     const finalizeSubmit = function (histogram) {
       Agents.CoordinatorAgent.submitReport({
         type: type,
-        name: name,
-        category: category,
-        color: color,
-        brand: brand,
-        location: location,
-        datetime: datetime,
-        contactName: contactName,
-        contactInfo: contactInfo,
-        description: description,
-        hiddenDetails: hiddenDetails,
+        name: cleaned.name,
+        category: cleaned.category,
+        color: cleaned.color,
+        brand: cleaned.brand,
+        location: cleaned.location,
+        datetime: cleaned.datetime,
+        contactName: cleaned.contactName,
+        contactInfo: cleaned.contactInfo,
+        description: cleaned.description,
+        hiddenDetails: cleaned.hiddenDetails,
         photo: photoToSave,
         histogram: histogram
       });
@@ -836,12 +996,16 @@
     if (draft.histogram) {
       finalizeSubmit(draft.histogram);
     } else {
-      ImageAnalyzer.extractColorAndHistogram(photoToSave).then(function (info) {
+      ImageAgent.extractColorAndHistogram(photoToSave).then(function (info) {
         finalizeSubmit(info.histogram);
       });
     }
   }
 
+  /**
+   * Updates the Guided Demo progress banner text and visibility.
+   * @param {string} text - Banner message, or empty string to hide.
+   */
   function setGuidedBanner(text) {
     const banner = document.getElementById('guided-demo-banner');
     const txtEl = document.getElementById('guided-demo-text');
@@ -854,17 +1018,50 @@
     }
   }
 
+  /**
+   * Enables WAI-ARIA arrow-key navigation (Left/Right/Up/Down/Home/End) across the tablist.
+   */
+  function bindTabKeyboardNav() {
+    const tablist = document.querySelector('[role="tablist"]');
+    if (!tablist) return;
+
+    tablist.addEventListener('keydown', function (e) {
+      const tabs = Array.prototype.slice.call(tablist.querySelectorAll('[role="tab"]'));
+      const currentIdx = tabs.indexOf(document.activeElement);
+      if (currentIdx === -1) return;
+
+      let nextIdx = -1;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        nextIdx = (currentIdx + 1) % tabs.length;
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        nextIdx = (currentIdx - 1 + tabs.length) % tabs.length;
+      } else if (e.key === 'Home') {
+        nextIdx = 0;
+      } else if (e.key === 'End') {
+        nextIdx = tabs.length - 1;
+      }
+
+      if (nextIdx !== -1) {
+        e.preventDefault();
+        switchTab(tabs[nextIdx].getAttribute('data-tab'), true);
+      }
+    });
+  }
+
+  /**
+   * Binds all UI click, submit, and change event listeners.
+   */
   function bindEvents() {
-    // Tab switching
-    const tabBtns = document.querySelectorAll('.tab-btn');
+    const tabBtns = document.querySelectorAll('[role="tab"]');
     for (let i = 0; i < tabBtns.length; i++) {
       tabBtns[i].addEventListener('click', function () {
-        switchTab(this.getAttribute('data-tab'));
+        switchTab(this.getAttribute('data-tab'), false);
       });
     }
+    bindTabKeyboardNav();
 
     document.getElementById('header-notif-btn').addEventListener('click', function () {
-      switchTab('notifications');
+      switchTab('notifications', false);
     });
 
     document.getElementById('header-theme-btn').addEventListener('click', function () {
@@ -875,38 +1072,37 @@
     });
 
     document.getElementById('btn-goto-log').addEventListener('click', function () {
-      switchTab('agent-log');
+      switchTab('agent-log', false);
     });
 
-    // Dashboard buttons
     document.getElementById('btn-load-demo').addEventListener('click', async function () {
-      DemoRunner.cancelGuidedDemo();
+      Demo.cancelGuidedDemo();
       setGuidedBanner('');
-      await DemoRunner.loadDemoData();
+      await Demo.loadDemoData();
       renderAll();
       showToast('Loaded 10 demo items (3 strong matches, 1 near-miss, 1 no-match).', 'success');
     });
 
     document.getElementById('btn-run-guided').addEventListener('click', function () {
-      DemoRunner.runGuidedDemo({
+      Demo.runGuidedDemo({
         setBanner: setGuidedBanner,
         switchTab: switchTab,
         refresh: renderAll,
         openMatchVerification: function (matchId) {
           state.selectedMatchId = matchId;
-          switchTab('verification');
+          switchTab('verification', false);
         }
       });
     });
 
     document.getElementById('stop-guided-demo-btn').addEventListener('click', function () {
-      DemoRunner.cancelGuidedDemo();
+      Demo.cancelGuidedDemo();
       setGuidedBanner('');
       showToast('Guided demo stopped.', 'info');
     });
 
     document.getElementById('btn-reset-all').addEventListener('click', function () {
-      DemoRunner.cancelGuidedDemo();
+      Demo.cancelGuidedDemo();
       setGuidedBanner('');
       Storage.resetAllData();
       state.selectedMatchId = null;
@@ -915,9 +1111,10 @@
       showToast('All items, matches, notifications, and logs cleared.', 'info');
     });
 
-    // Forms
     setupPhotoHandler('lost');
     setupPhotoHandler('found');
+    setupDebouncedValidation('lost');
+    setupDebouncedValidation('found');
 
     document.getElementById('form-lost').addEventListener('submit', function (e) {
       e.preventDefault();
@@ -929,13 +1126,12 @@
       handleReportSubmit('found');
     });
 
-    // Delegated clicks for Verify Ownership, Mark as Recovered, Mark Read
     document.addEventListener('click', function (e) {
       const verifyBtn = e.target.closest('.verify-match-btn');
       if (verifyBtn) {
         state.selectedMatchId = verifyBtn.getAttribute('data-match-id');
         state.lastVerifyResult = null;
-        switchTab('verification');
+        switchTab('verification', false);
         return;
       }
 
@@ -956,7 +1152,6 @@
       }
     });
 
-    // Verification form & selector
     document.addEventListener('change', function (e) {
       if (e.target && e.target.id === 'verify-match-select') {
         state.selectedMatchId = e.target.value;
@@ -970,9 +1165,9 @@
         e.preventDefault();
         const matchId = e.target.getAttribute('data-match-id');
         const ans = [
-          document.getElementById('verify-ans-0').value.trim(),
-          document.getElementById('verify-ans-1').value.trim(),
-          document.getElementById('verify-ans-2').value.trim()
+          document.getElementById('verify-ans-0').value.trim().slice(0, C.LIMITS.ANSWER_MAX),
+          document.getElementById('verify-ans-1').value.trim().slice(0, C.LIMITS.ANSWER_MAX),
+          document.getElementById('verify-ans-2').value.trim().slice(0, C.LIMITS.ANSWER_MAX)
         ];
 
         if (!ans[0] && !ans[1] && !ans[2]) {
@@ -999,14 +1194,12 @@
       }
     });
 
-    // Notifications
     document.getElementById('btn-mark-all-read').addEventListener('click', function () {
       Storage.markAllNotificationsRead();
       renderAll();
       showToast('All notifications marked as read.', 'info');
     });
 
-    // Agent log controls
     document.getElementById('log-agent-filter').addEventListener('change', function () {
       state.logFilter = this.value;
       renderAgentLog();
@@ -1018,7 +1211,6 @@
       showToast('Agent log cleared.', 'info');
     });
 
-    // Settings
     document.getElementById('btn-toggle-key-vis').addEventListener('click', function () {
       const inp = document.getElementById('setting-gemini-key');
       if (!inp) return;
@@ -1029,15 +1221,23 @@
 
     document.getElementById('btn-save-key').addEventListener('click', function () {
       const inp = document.getElementById('setting-gemini-key');
-      Storage.saveSettings({ geminiApiKey: (inp && inp.value.trim()) || '' });
-      showToast('Gemini API key saved to localStorage only.', 'success');
+      const val = (inp && inp.value.trim()) || '';
+      if (!val) {
+        showToast('Enter an API key first, or click Clear Key to remove.', 'warning');
+        return;
+      }
+      Storage.saveSettings({ geminiApiKey: val });
+      inp.value = '';
+      renderSettings();
+      showToast('Gemini API key saved to this browser only.', 'success');
     });
 
     document.getElementById('btn-clear-key').addEventListener('click', function () {
       Storage.saveSettings({ geminiApiKey: '' });
       const inp = document.getElementById('setting-gemini-key');
       if (inp) inp.value = '';
-      showToast('Gemini API key removed.', 'info');
+      renderSettings();
+      showToast('Gemini API key removed from this browser.', 'info');
     });
 
     document.getElementById('setting-theme-toggle').addEventListener('change', function () {
@@ -1047,6 +1247,9 @@
     });
   }
 
+  /**
+   * Hooks LogPipeline so incoming agent messages stream sequentially into the UI.
+   */
   function initLiveLogPipeline() {
     Agents.LogPipeline.setRenderer(function (entry) {
       updateBadges();
@@ -1068,11 +1271,21 @@
     });
   }
 
-  document.addEventListener('DOMContentLoaded', function () {
+  /**
+   * Initializes the application once the DOM is ready.
+   */
+  function init() {
     populateSelects();
     applyTheme(Storage.getSettings().theme);
     bindEvents();
     initLiveLogPipeline();
     renderAll();
-  });
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+
+  LFD.App = {
+    switchTab: switchTab,
+    renderAll: renderAll
+  };
 })(window);

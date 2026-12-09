@@ -1,8 +1,11 @@
 /**
- * demo.js — Inline SVG photo generator, 10-item Campus Demo Dataset, and Guided Story Demo runner.
+ * demo.js — Inline SVG photo generator, 10-item Campus Demo Dataset, and Guided Story Demo runner
+ * under the single global namespace window.LFD.Demo.
  */
 (function (global) {
   'use strict';
+
+  const LFD = global.LFD || (global.LFD = {});
 
   const COLOR_HEX = {
     Black: '#1f2937',
@@ -40,6 +43,12 @@
     Beige: '#fafaf9'
   };
 
+  /**
+   * Returns SVG vector markup for a campus item category icon.
+   * @param {string} category - Campus item category name.
+   * @param {string} fill - Primary fill color hex.
+   * @returns {string} Inner SVG markup string.
+   */
   function getCategoryIconMarkup(category, fill) {
     const stroke = fill === '#e5e7eb' ? '#64748b' : '#ffffff';
     switch (category) {
@@ -112,7 +121,7 @@
           '<path d="M36 96 C36 46 164 46 164 96 Z" fill="' + fill + '" stroke="' + stroke + '" stroke-width="4"/>' +
           '<path d="M100 96 L100 152 C100 166 120 166 120 152" fill="none" stroke="' + fill + '" stroke-width="6" stroke-linecap="round"/>'
         );
-      default: // ID card
+      default:
         return (
           '<rect x="34" y="54" width="132" height="92" rx="10" fill="' + fill + '" stroke="' + stroke + '" stroke-width="4"/>' +
           '<circle cx="68" cy="94" r="14" fill="' + stroke + '" opacity="0.7"/>' +
@@ -122,6 +131,12 @@
     }
   }
 
+  /**
+   * Generates a crisp inline SVG data URI for an item category and color.
+   * @param {string} category - Campus item category.
+   * @param {string} colorName - Named color key.
+   * @returns {string} Inline SVG data URI.
+   */
   function generateCategorySvgDataUri(category, colorName) {
     const fill = COLOR_HEX[colorName] || '#4f46e5';
     const bg = BG_HEX[colorName] || '#f1f5f9';
@@ -134,9 +149,13 @@
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   }
 
+  /**
+   * Formats a local datetime string offset by hoursDelta from now.
+   * @param {number} hoursDelta - Hours relative to current time.
+   * @returns {string} Datetime-local string (YYYY-MM-DDTHH:MM).
+   */
   function isoHoursOffset(hoursDelta) {
     const d = new Date(Date.now() + hoursDelta * 3600 * 1000);
-    // Format YYYY-MM-DDTHH:MM for datetime-local compatibility
     const pad = function (n) { return String(n).padStart(2, '0'); };
     return (
       d.getFullYear() +
@@ -151,9 +170,14 @@
     );
   }
 
+  /**
+   * Attaches inline SVG photo and extracted histogram to a raw demo item record.
+   * @param {Object} raw - Raw demo item fields.
+   * @returns {Promise<Object>} Item payload ready for CoordinatorAgent.submitReport.
+   */
   async function buildItemPayload(raw) {
     const photo = generateCategorySvgDataUri(raw.category, raw.color);
-    const visual = await global.ImageAnalyzer.extractColorAndHistogram(photo);
+    const visual = await LFD.ImageAgent.extractColorAndHistogram(photo);
     return {
       type: raw.type,
       name: raw.name,
@@ -171,12 +195,14 @@
     };
   }
 
+  /**
+   * Resets state and loads 10 realistic campus demo items (3 strong, 1 near-miss, 1 no-match).
+   * @returns {Promise<void>}
+   */
   async function loadDemoData() {
-    global.LFDStorage.resetAllData();
+    LFD.Storage.resetAllData();
 
-    // 10 items: 5 lost, 5 found -> 3 Strong Matches (>=70), 1 Near-Miss (45-69), 1 No-Match (<45)
     const rawItems = [
-      // Pair 1 (Strong Match ~90%)
       {
         type: 'lost',
         name: 'Black Samsung Galaxy S23',
@@ -202,8 +228,6 @@
         contactInfo: '9123456789',
         hiddenDetails: ['cracked bottom corner', 'astronaut lockscreen', 'cat sticker inside case']
       },
-
-      // Pair 2 (Strong Match ~90%)
       {
         type: 'lost',
         name: 'Blue Wildcraft Laptop Backpack',
@@ -229,8 +253,6 @@
         contactInfo: '9988776655',
         hiddenDetails: ['red keychain on zip', 'physics notebook inside', 'broken buckle']
       },
-
-      // Pair 3 (Strong Match ~88%)
       {
         type: 'lost',
         name: 'Silver Casio Scientific Calculator',
@@ -256,8 +278,6 @@
         contactInfo: '9012345678',
         hiddenDetails: ['initials RK on back', 'yellow sticky note inside cover']
       },
-
-      // Pair 4 (Near-Miss / Possible Match ~53%)
       {
         type: 'lost',
         name: 'White Apple AirPods Case',
@@ -283,8 +303,6 @@
         contactInfo: '9811223344',
         hiddenDetails: ['blue silicone sleeve', 'scratch on hinge']
       },
-
-      // Pair 5 (No Match < 45%)
       {
         type: 'lost',
         name: 'Red Milton Thermos Bottle',
@@ -312,7 +330,7 @@
       }
     ];
 
-    global.Agents.LogPipeline.push(
+    LFD.Agents.LogPipeline.push(
       'Coordinator',
       'Coordinator: loading 10 campus demo items (5 Lost, 5 Found)...',
       'Matcher'
@@ -320,16 +338,25 @@
 
     for (let i = 0; i < rawItems.length; i++) {
       const payload = await buildItemPayload(rawItems[i]);
-      global.Agents.CoordinatorAgent.submitReport(payload, { silent: false });
+      LFD.Agents.CoordinatorAgent.submitReport(payload, { silent: false });
     }
   }
 
   let activeDemoToken = 0;
 
+  /**
+   * Cancels any currently running guided demo animation sequence.
+   */
   function cancelGuidedDemo() {
     activeDemoToken += 1;
   }
 
+  /**
+   * Async delay helper guarded by a cancellation token.
+   * @param {number} ms - Milliseconds to wait.
+   * @param {number} token - Expected activeDemoToken value.
+   * @returns {Promise<void>}
+   */
   function wait(ms, token) {
     return new Promise(function (resolve, reject) {
       global.setTimeout(function () {
@@ -339,6 +366,11 @@
     });
   }
 
+  /**
+   * Executes the full 6-step autonomous recovery story with live UI and agent log updates.
+   * @param {Object} hooks - UI callbacks ({ setBanner, switchTab, refresh, openMatchVerification }).
+   * @returns {Promise<void>}
+   */
   async function runGuidedDemo(hooks) {
     activeDemoToken += 1;
     const token = activeDemoToken;
@@ -365,13 +397,13 @@
         contactInfo: '9810203040'
       });
 
-      await global.Agents.ImageAgent.analyze({
+      await LFD.Agents.ImageAgent.analyze({
         fileName: 'gold_titan_watch.jpg',
         description: lostPayload.description,
         dataUrl: lostPayload.photo,
         apiKey: ''
       });
-      const submittedLost = global.Agents.CoordinatorAgent.submitReport(lostPayload);
+      const submittedLost = LFD.Agents.CoordinatorAgent.submitReport(lostPayload);
       refresh();
       await wait(1100, token);
 
@@ -393,17 +425,17 @@
         hiddenDetails: ['engraved initials IK on back', 'scuffed clasp']
       });
 
-      await global.Agents.ImageAgent.analyze({
+      await LFD.Agents.ImageAgent.analyze({
         fileName: 'titan_watch_found.jpg',
         description: foundPayload.description,
         dataUrl: foundPayload.photo,
         apiKey: ''
       });
-      const submittedFound = global.Agents.CoordinatorAgent.submitReport(foundPayload);
+      const submittedFound = LFD.Agents.CoordinatorAgent.submitReport(foundPayload);
       refresh();
       await wait(1200, token);
 
-      const matches = global.LFDStorage.getMatches();
+      const matches = LFD.Storage.getMatches();
       const targetMatch = matches.find(function (m) {
         return m.lostId === submittedLost.id && m.foundId === submittedFound.id;
       }) || matches[0];
@@ -432,7 +464,7 @@
       if (q3El) q3El.value = 'Library today';
       await wait(550, token);
 
-      global.Agents.VerifierAgent.verifyAttempt(targetMatch.id, [
+      LFD.Agents.VerifierAgent.verifyAttempt(targetMatch.id, [
         q1El ? q1El.value : 'engraved initials IK',
         q2El ? q2El.value : 'Titan watch',
         q3El ? q3El.value : 'Library'
@@ -446,7 +478,7 @@
       await wait(1300, token);
 
       setBanner('Step 6/6: Recovery Agent completes handover — marking item Recovered!');
-      global.Agents.RecoveryAgent.markRecovered(targetMatch.id);
+      LFD.Agents.RecoveryAgent.markRecovered(targetMatch.id);
       switchTab('dashboard');
       refresh();
       await wait(1200, token);
@@ -462,7 +494,7 @@
     }
   }
 
-  global.DemoRunner = {
+  LFD.Demo = {
     generateCategorySvgDataUri: generateCategorySvgDataUri,
     loadDemoData: loadDemoData,
     runGuidedDemo: runGuidedDemo,

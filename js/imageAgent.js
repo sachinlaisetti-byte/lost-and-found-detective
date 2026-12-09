@@ -1,26 +1,16 @@
 /**
- * imageAgent.js — Photo compression (max 400px JPEG @ 0.7), canvas dominant color quantization,
- * color histogram extraction, local keyword guessing, and optional Gemini Vision API integration.
+ * imageAgent.js — Photo upload validation (JPEG/PNG/WEBP <= 5 MB), compression (max 400px JPEG @ 0.7),
+ * canvas dominant color quantization, histogram extraction, local keyword guessing, and optional Gemini Vision.
  */
 (function (global) {
   'use strict';
 
   const GEMINI_MODEL = 'gemini-2.5-flash';
 
-  const CAMPUS_CATEGORIES = [
-    'ID card',
-    'Phone',
-    'Laptop',
-    'Wallet',
-    'Keys',
-    'Books',
-    'Bottle',
-    'Bag',
-    'Earphones',
-    'Watch',
-    'Calculator',
-    'Umbrella'
-  ];
+  const LFD = global.LFD || (global.LFD = {});
+  const C = LFD.CONSTANTS;
+  const CAMPUS_CATEGORIES = C.CAMPUS_CATEGORIES;
+  const LIMITS = C.LIMITS;
 
   const NAMED_COLORS = [
     { name: 'Black', rgb: [24, 24, 28] },
@@ -84,6 +74,34 @@
     { brand: 'Classmate', keys: ['classmate'] }
   ];
 
+  /**
+   * Validates an uploaded File object for supported MIME types and maximum size (5 MB).
+   * @param {File|{type: string, size: number}} file - Uploaded file metadata.
+   * @returns {{ valid: boolean, error: string }} Validation result.
+   */
+  function validateImageFile(file) {
+    if (!file) {
+      return { valid: false, error: 'No image file selected.' };
+    }
+    const type = String(file.type || '').toLowerCase();
+    if (LIMITS.ALLOWED_IMAGE_TYPES.indexOf(type) === -1) {
+      return { valid: false, error: 'Only JPEG, PNG, or WebP images are allowed.' };
+    }
+    if (typeof file.size !== 'number' || file.size <= 0) {
+      return { valid: false, error: 'Selected image file is empty.' };
+    }
+    if (file.size > LIMITS.MAX_UPLOAD_BYTES) {
+      return { valid: false, error: 'Image size must not exceed 5 MB.' };
+    }
+    return { valid: true, error: '' };
+  }
+
+  /**
+   * Computes squared Euclidean distance between two RGB triplets.
+   * @param {number[]} a - First RGB array.
+   * @param {number[]} b - Second RGB array.
+   * @returns {number} Squared distance.
+   */
   function colorDistanceSq(a, b) {
     const dr = a[0] - b[0];
     const dg = a[1] - b[1];
@@ -91,19 +109,11 @@
     return dr * dr + dg * dg + db * db;
   }
 
-  function nearestNamedColor(rgb) {
-    let bestName = 'Grey';
-    let bestDist = Infinity;
-    for (let i = 0; i < NAMED_COLORS.length; i++) {
-      const d = colorDistanceSq(rgb, NAMED_COLORS[i].rgb);
-      if (d < bestDist) {
-        bestDist = d;
-        bestName = NAMED_COLORS[i].name;
-      }
-    }
-    return bestName;
-  }
-
+  /**
+   * Finds the nearest named color index for an RGB pixel.
+   * @param {number[]} rgb - RGB triplet.
+   * @returns {number} Index in NAMED_COLORS.
+   */
   function nearestNamedColorIndex(rgb) {
     let bestIdx = 0;
     let bestDist = Infinity;
@@ -117,6 +127,11 @@
     return bestIdx;
   }
 
+  /**
+   * Normalizes a histogram array so its bins sum to 1.
+   * @param {number[]} hist - Raw bin counts.
+   * @returns {number[]} Normalized probabilities.
+   */
   function normalizeHistogram(hist) {
     let sum = 0;
     for (let i = 0; i < hist.length; i++) sum += hist[i];
@@ -126,6 +141,11 @@
     });
   }
 
+  /**
+   * Extracts color and histogram from inline generated SVG data URIs without needing canvas rasterization.
+   * @param {string} svgDataUrl - Inline SVG data URI.
+   * @returns {{ color: string, histogram: number[] }} Color and normalized histogram.
+   */
   function parseSvgHexFallback(svgDataUrl) {
     const hist = new Array(NAMED_COLORS.length).fill(0);
     const decoded = decodeURIComponent(svgDataUrl.split(',')[1] || '');
@@ -136,7 +156,6 @@
       const r = parseInt(hex.slice(0, 2), 16);
       const g = parseInt(hex.slice(2, 4), 16);
       const b = parseInt(hex.slice(4, 6), 16);
-      // Skip very light pastel canvas background colors if other colors exist
       const idx = nearestNamedColorIndex([r, g, b]);
       const isBg = r > 235 && g > 235 && b > 235;
       counts[idx] += isBg ? 0.25 : 2;
@@ -156,6 +175,11 @@
     };
   }
 
+  /**
+   * Quantizes pixels on an HTMLImageElement via a 48x48 offscreen canvas.
+   * @param {HTMLImageElement} img - Loaded image element.
+   * @returns {{ color: string, histogram: number[] }} Dominant named color and histogram.
+   */
   function extractFromCanvas(img) {
     const size = 48;
     const canvas = document.createElement('canvas');
@@ -178,7 +202,6 @@
       const idx = nearestNamedColorIndex([r, g, b]);
       hist[idx] += 1;
 
-      // Downweight near-white studio/SVG backdrop pixels for dominant subject color
       const isBackdrop = r > 238 && g > 238 && b > 238;
       if (!isBackdrop) {
         nonBgCounts[idx] += 1;
@@ -202,6 +225,11 @@
     };
   }
 
+  /**
+   * Extracts dominant color and normalized color histogram from a data URI.
+   * @param {string} dataUrl - Image data URI.
+   * @returns {Promise<{ color: string, histogram: number[]|null }>} Extracted visual features.
+   */
   function extractColorAndHistogram(dataUrl) {
     return new Promise(function (resolve) {
       if (!dataUrl) {
@@ -227,23 +255,31 @@
     });
   }
 
+  /**
+   * Validates, resizes (max 400px), and compresses an uploaded photo to JPEG (quality 0.7).
+   * @param {File} file - Uploaded image file.
+   * @param {number} [maxDim=400] - Maximum width or height.
+   * @param {number} [quality=0.7] - JPEG quality between 0 and 1.
+   * @returns {Promise<{ dataUrl: string, width: number, height: number }>} Compressed JPEG output.
+   */
   function compressImageFile(file, maxDim, quality) {
-    const targetMax = maxDim || 400;
-    const targetQuality = quality || 0.7;
+    const targetMax = maxDim || LIMITS.PHOTO_MAX_DIM;
+    const targetQuality = quality || LIMITS.PHOTO_QUALITY;
 
     return new Promise(function (resolve, reject) {
-      if (!file) {
-        reject(new Error('No file provided'));
+      const check = validateImageFile(file);
+      if (!check.valid) {
+        reject(new Error(check.error));
         return;
       }
       const reader = new FileReader();
       reader.onerror = function () {
-        reject(new Error('Failed to read image file'));
+        reject(new Error('Failed to read image file.'));
       };
       reader.onload = function (evt) {
         const img = new Image();
         img.onerror = function () {
-          reject(new Error('Invalid image format'));
+          reject(new Error('Invalid image format.'));
         };
         img.onload = function () {
           try {
@@ -281,6 +317,11 @@
     });
   }
 
+  /**
+   * Infers a campus item category from filename and description text.
+   * @param {string} text - Combined text string.
+   * @returns {string} Matched campus category or empty string.
+   */
   function guessCategoryFromText(text) {
     const clean = (text || '').toLowerCase();
     if (!clean) return '';
@@ -304,6 +345,11 @@
     return bestCategory;
   }
 
+  /**
+   * Infers a common brand name from filename and description keywords.
+   * @param {string} text - Combined text string.
+   * @returns {string} Matched brand or empty string.
+   */
   function guessBrandFromText(text) {
     const clean = (text || '').toLowerCase();
     if (!clean) return '';
@@ -318,6 +364,11 @@
     return '';
   }
 
+  /**
+   * Normalizes a raw category string onto the canonical CAMPUS_CATEGORIES list.
+   * @param {string} raw - Raw category candidate.
+   * @returns {string} Canonical category or empty string.
+   */
   function normalizeCategory(raw) {
     if (!raw) return '';
     const lower = String(raw).trim().toLowerCase();
@@ -329,6 +380,11 @@
     return guessCategoryFromText(lower);
   }
 
+  /**
+   * Normalizes a raw color string onto the NAMED_COLORS palette.
+   * @param {string} raw - Raw color candidate.
+   * @returns {string} Canonical color name or empty string.
+   */
   function normalizeColor(raw) {
     if (!raw) return '';
     const lower = String(raw).trim().toLowerCase();
@@ -345,13 +401,19 @@
     return '';
   }
 
+  /**
+   * Calls Gemini Vision API if an API key is provided; returns null silently on any failure.
+   * @param {string} dataUrl - Compressed raster image data URI.
+   * @param {string} apiKey - User-supplied Gemini API key.
+   * @returns {Promise<Object|null>} Parsed vision result or null.
+   */
   async function analyzeWithGemini(dataUrl, apiKey) {
     if (!apiKey || !dataUrl) return null;
     try {
       const parts = dataUrl.split(',');
       if (parts.length < 2) return null;
       const mimeMatch = parts[0].match(/data:([^;]+);base64/);
-      if (!mimeMatch) return null; // Gemini Vision requires raster base64 (e.g. JPEG/PNG)
+      if (!mimeMatch) return null;
       const mimeType = mimeMatch[1];
       const base64Data = parts[1];
 
@@ -408,11 +470,15 @@
         source: 'gemini'
       };
     } catch (err) {
-      // Silently fall back to local analysis on any failure
       return null;
     }
   }
 
+  /**
+   * Analyzes an uploaded photo locally via canvas and optionally enhances via Gemini Vision.
+   * @param {Object} options - Analysis options ({ fileName, description, dataUrl, apiKey }).
+   * @returns {Promise<Object>} Detected { category, color, brand, features, histogram, source }.
+   */
   async function analyzePhoto(options) {
     const fileName = (options && options.fileName) || '';
     const description = (options && options.description) || '';
@@ -448,10 +514,11 @@
     return localResult;
   }
 
-  global.ImageAnalyzer = {
+  LFD.ImageAgent = {
     GEMINI_MODEL: GEMINI_MODEL,
     CAMPUS_CATEGORIES: CAMPUS_CATEGORIES,
     NAMED_COLORS: NAMED_COLORS,
+    validateImageFile: validateImageFile,
     compressImageFile: compressImageFile,
     extractColorAndHistogram: extractColorAndHistogram,
     guessCategoryFromText: guessCategoryFromText,
