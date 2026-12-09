@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lost &amp; Found Detective — Autonomous Campus Recovery</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Hero Header -->
+    <header class="hero-header">
+      <div class="hero-top">
+        <div class="brand-block">
+          <div class="brand-logo" aria-hidden="true">
+            <svg viewBox="0 0 40 40" width="38" height="38" fill="none">
+              <rect width="40" height="40" rx="10" fill="currentColor" fill-opacity="0.14"/>
+              <circle cx="18" cy="18" r="8" stroke="currentColor" stroke-width="2.8"/>
+              <line x1="24" y1="24" x2="31" y2="31" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div>
+            <h1>Lost &amp; Found Detective</h1>
+            <p class="tagline">Reunite people with their belongings, autonomously</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button type="button" id="header-notif-btn" class="icon-btn" aria-label="Open Notifications">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+            </svg>
+            <span id="header-unread-badge" class="badge badge-danger hidden">0</span>
+          </button>
+          <button type="button" id="header-theme-btn" class="icon-btn" aria-label="Toggle dark or light theme">
+            <span id="header-theme-icon" aria-hidden="true">🌙</span>
+            <span id="header-theme-label" class="sr-only">Toggle Theme</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 5 Agent Badges -->
+      <div class="agent-badges" aria-label="Active Autonomous Agents">
+        <span class="agent-pill agent-image">Image Agent</span>
+        <span class="agent-pill agent-matcher">Matcher Agent</span>
+        <span class="agent-pill agent-verifier">Verifier Agent</span>
+        <span class="agent-pill agent-notifier">Notifier Agent</span>
+        <span class="agent-pill agent-recovery">Recovery Agent</span>
+      </div>
+    </header>
+
+    <!-- Tab Navigation -->
+    <nav class="tab-nav" aria-label="Primary Navigation">
+      <button type="button" class="tab-btn active" data-tab="dashboard">Dashboard</button>
+      <button type="button" class="tab-btn" data-tab="report-lost">Report Lost</button>
+      <button type="button" class="tab-btn" data-tab="report-found">Report Found</button>
+      <button type="button" class="tab-btn" data-tab="matches">
+        Matches <span id="tab-matches-badge" class="badge">0</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="verification">Verification</button>
+      <button type="button" class="tab-btn" data-tab="notifications">
+        <span class="tab-bell" aria-hidden="true">🔔</span> Notifications
+        <span id="tab-unread-badge" class="badge badge-danger hidden">0</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="agent-log">
+        Agent Activity Log <span id="tab-log-badge" class="badge">0</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="settings">Settings</button>
+    </nav>
+
+    <!-- Guided Demo Banner -->
+    <div id="guided-demo-banner" class="guided-banner hidden" role="status" aria-live="polite">
+      <span class="pulse-dot" aria-hidden="true"></span>
+      <span id="guided-demo-text">Guided Demo running...</span>
+      <button type="button" id="stop-guided-demo-btn" class="btn btn-sm btn-ghost">Stop</button>
+    </div>
+
+    <main class="main-content">
+      <!-- 1. DASHBOARD -->
+      <section id="screen-dashboard" class="screen active" aria-labelledby="dash-heading">
+        <div class="section-header">
+          <div>
+            <h2 id="dash-heading">Campus Recovery Dashboard</h2>
+            <p class="muted">Live overview of lost &amp; found items, autonomous matches, and handover status.</p>
+          </div>
+          <div class="action-row">
+            <button type="button" id="btn-load-demo" class="btn btn-secondary">Load Demo Data</button>
+            <button type="button" id="btn-run-guided" class="btn btn-primary">Run Guided Demo</button>
+            <button type="button" id="btn-reset-all" class="btn btn-danger-outline">Reset All</button>
+          </div>
+        </div>
+
+        <div class="stats-grid">
+          <article class="stat-card stat-lost">
+            <span class="stat-label">Lost Reports</span>
+            <strong id="stat-lost-count" class="stat-value">0</strong>
+          </article>
+          <article class="stat-card stat-found">
+            <span class="stat-label">Found Reports</span>
+            <strong id="stat-found-count" class="stat-value">0</strong>
+          </article>
+          <article class="stat-card stat-matched">
+            <span class="stat-label">Matched Pairs</span>
+            <strong id="stat-matched-count" class="stat-value">0</strong>
+          </article>
+          <article class="stat-card stat-recovered">
+            <span class="stat-label">Recovered Items</span>
+            <strong id="stat-recovered-count" class="stat-value">0</strong>
+          </article>
+        </div>
+
+        <div class="dashboard-split">
+          <div class="panel">
+            <div class="panel-header">
+              <h3>Item Status Timelines</h3>
+              <span class="muted small">Reported → Matched → Verified → Notified → Ready for pickup → Recovered</span>
+            </div>
+            <div id="dashboard-items-list" class="stack-list"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <h3>Recent Agent Activity</h3>
+              <button type="button" id="btn-goto-log" class="btn btn-sm btn-ghost">Full Log →</button>
+            </div>
+            <div id="dashboard-recent-log" class="mini-log-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2A. REPORT LOST -->
+      <section id="screen-report-lost" class="screen" aria-labelledby="lost-heading">
+        <div class="section-header">
+          <div>
+            <h2 id="lost-heading">Report a Lost Item</h2>
+            <p class="muted">Upload a photo if you have one — Image Agent will auto-fill color, category, and brand.</p>
+          </div>
+        </div>
+
+        <form id="form-lost" class="report-form panel" novalidate>
+          <div class="form-grid">
+            <div class="form-group full-width">
+              <label for="lost-photo">Item Photo (optional, compressed to 400px JPEG)</label>
+              <div class="upload-box">
+                <input type="file" id="lost-photo" accept="image/*">
+                <div id="lost-photo-skeleton" class="skeleton-box hidden" aria-hidden="true">
+                  <div class="skeleton-line"></div>
+                  <div class="skeleton-line short"></div>
+                </div>
+                <div id="lost-photo-preview-wrap" class="photo-preview-wrap hidden">
+                  <img id="lost-photo-preview" src="" alt="Lost item preview">
+                  <div id="lost-image-agent-status" class="agent-detect-pill"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="lost-name">Item Name <span class="req">*</span></label>
+              <input type="text" id="lost-name" required placeholder="e.g. Black Samsung Galaxy S23">
+              <span class="field-error" id="err-lost-name"></span>
+            </div>
+
+            <div class="form-group">
+              <label for="lost-category">Category <span class="req">*</span></label>
+              <select id="lost-category" required></select>
+              <span class="field-error" id="err-lost-category"></span>
+            </div>
+
+            <div class="form-group">
+              <label for="lost-color">Primary Color <span class="req">*</span></label>
+              <input type="text" id="lost-color" list="color-suggestions" required placeholder="e.g. Black, Blue, Silver">
+              <span class="field-error" id="err-lost-color"></span>
+            </div>
+
+            <div class="form-group">
+              <label for="lost-brand">Brand</label>
+              <input type="text" id="lost-brand" placeholder="e.g. Samsung, Apple, Casio, Wildcraft">
+            </div>
+
+            <div class="form-group">
+              <label for="lost-location">Last Seen Location <span class="req">*</span></label>
+              <select id="lost-location" required></select>
+              <span class="field-error" id="err-lost-location"></span>
+            </div>
+
+            <div class="form-group">
+              <label for="lost-datetime">Date &amp; Time Lost <span class="req">*</span></label>
+              <input type="datetime-local" id="lost-datetime" required>
+              <span class="field-error" id="err-lost-datetime"></span>
+            </div>
+
+            <div class="form-group">
+              <label for="lost-contact-name">Your Name <span class="req">*</span></label>
+              <input type="text" id="lost-contact-name" required placeholder="e.g. Aarav Mehta">
+              <span class="field-error" id="err-lost-contact-name"></span>
+            </div>
+
+            <div class="form-group">
+              <label for="lost-contact-info">Phone or Campus Email (masked until verified)</label>
+              <input type="text" id="lost-contact-info" placeholder="e.g. 9876543210 or aarav@campus.edu">
+            </div>
+
+            <div class="form-group full-width">
+              <label for="lost-description">Description &amp; Identifying Notes <span class="req">*</span></label>
+              <textarea id="lost-description" rows="3" required placeholder="Describe case, stickers, marks, or anything distinctive..."></textarea>
+              <span class="field-error" id="err-lost-description"></span>
+            </div>
+          </div>
+
+          <div class="form-footer">
+            <button type="submit" class="btn btn-primary">Submit Lost Report</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- 2B. REPORT FOUND -->
+      <section id="screen-report-found" class="screen" aria-labelledby="found-heading">
+        <div class="section-header">
+          <div>
+            <h2 id="found-heading">Report a Found Item</h2>
+            <p class="muted">Upload a photo and add hidden details so our Verifier Agent can protect ownership.</p>
+          </div>
+        </div>
+
+        <form id="form-found" class="report-form panel" novalidate>
+          <div class="form-grid">
+            <div class="form-group full-width">
+              <label for="found-photo">Item Photo (optional, compressed to 400px JPEG)</label>
+              <div class="upload-box">
+                <input type="file" id="found-photo" accept="image/*">
+                <div id="found-photo-skeleton" class="skeleton-box hidden" aria-hidden="true">
+                  <div class="skeleton-line"></div>
+                  <div class="skeleton-line short"></div>
+                </div>
+                <div id="found-photo-preview-wrap" class="photo-preview-wrap hidden">
+                  <img id="found-photo-preview" src="" alt="Found item preview">
+                  <div id="found-image-agent-status" class="agent-detect-pill"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="found-name">Item Name <span class="req">*</span></label>
+              <input type="text" id="found-name" required placeholder="e.g. Samsung Smartphone">
+              <span class="field-error" id="err-found-name"></span>
+            </div>
+
+            <div class="form-group">
+              <label for="found-category">Category <span class="req">*</span></label>
+              <select id="found-category" required></select>
+              <span class="field-error" id="err-found-category"></span>
+            </div>
+
+            <div class="form-group">
+              <label for="found-color">Primary Color <span class="req">*</span></label>
+              <input type="text" id="found-color" list="color-suggestions" required placeholder="e.g. Black, Blue, Silver">
+              <span class="field-error" id="err-found-color"></span>
+            </div>
+
+            <div class="form-group">
+              <label for="found-brand">Brand</label>
+              <input type="text" id="found-brand" placeholder="e.g. Samsung, Apple, Casio, Wildcraft">
+            </div>
+
+            <div class="form-group">
+              <label for="found-location">Location Found <span class="req">*</span></label>
+              <select id="found-location" required></select>
+              <span class="field-error" id="err-found-location"></span>
+            </div>
+
+            <div class="form-group">
+              <label for="found-datetime">Date &amp; Time Found <span class="req">*</span></label>
+              <input type="datetime-local" id="found-datetime" required>
+              <span class="field-error" id="err-found-datetime"></span>
+            </div>
+
+            <div class="form-group">
+              <label for="found-contact-name">Finder Name <span class="req">*</span></label>
+              <input type="text" id="found-contact-name" required placeholder="e.g. Priya Nair">
+              <span class="field-error" id="err-found-contact-name"></span>
+            </div>
+
+            <div class="form-group">
+              <label for="found-contact-info">Phone or Campus Email (masked until verified)</label>
+              <input type="text" id="found-contact-info" placeholder="e.g. 9123456789 or priya@campus.edu">
+            </div>
+
+            <div class="form-group full-width">
+              <label for="found-description">Public Description <span class="req">*</span></label>
+              <textarea id="found-description" rows="2" required placeholder="General description visible to potential owners..."></textarea>
+              <span class="field-error" id="err-found-description"></span>
+            </div>
+
+            <div class="form-group full-width">
+              <label for="found-hidden-details">Hidden details only the owner would know (comma-separated) <span class="req">*</span></label>
+              <input type="text" id="found-hidden-details" required placeholder="e.g. cracked corner, cat sticker on back, astronaut lockscreen">
+              <span class="field-error" id="err-found-hidden-details"></span>
+            </div>
+          </div>
+
+          <div class="form-footer">
+            <button type="submit" class="btn btn-primary">Submit Found Report</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- 3. MATCHES -->
+      <section id="screen-matches" class="screen" aria-labelledby="matches-heading">
+        <div class="section-header">
+          <div>
+            <h2 id="matches-heading">Autonomous Matches</h2>
+            <p class="muted">Strong matches (&ge;70%) and Possible matches (45–69%) with transparent multi-factor explanations.</p>
+          </div>
+        </div>
+        <div id="matches-container" class="matches-list"></div>
+      </section>
+
+      <!-- 4. VERIFICATION -->
+      <section id="screen-verification" class="screen" aria-labelledby="verify-heading">
+        <div class="section-header">
+          <div>
+            <h2 id="verify-heading">Ownership Verification</h2>
+            <p class="muted">Answer at least 2 of 3 questions correctly to prove ownership. 3 wrong attempts lock the claim.</p>
+          </div>
+        </div>
+        <div id="verification-container"></div>
+      </section>
+
+      <!-- 5. NOTIFICATIONS -->
+      <section id="screen-notifications" class="screen" aria-labelledby="notif-heading">
+        <div class="section-header">
+          <div>
+            <h2 id="notif-heading">Notifications Inbox</h2>
+            <p class="muted">Masked alerts keep user privacy protected until ownership verification succeeds.</p>
+          </div>
+          <button type="button" id="btn-mark-all-read" class="btn btn-secondary btn-sm">Mark All Read</button>
+        </div>
+        <div id="notifications-container" class="stack-list"></div>
+      </section>
+
+      <!-- 6. AGENT ACTIVITY LOG -->
+      <section id="screen-agent-log" class="screen" aria-labelledby="log-heading">
+        <div class="section-header">
+          <div>
+            <h2 id="log-heading">Agent Activity Log</h2>
+            <p class="muted">Live multi-agent hand-off feed (persisted up to the last 200 entries).</p>
+          </div>
+          <div class="action-row">
+            <label for="log-agent-filter" class="sr-only">Filter by agent</label>
+            <select id="log-agent-filter" class="select-sm">
+              <option value="all">All Agents</option>
+              <option value="Coordinator">Coordinator</option>
+              <option value="Image Agent">Image Agent</option>
+              <option value="Matcher">Matcher</option>
+              <option value="Verifier">Verifier</option>
+              <option value="Notifier">Notifier</option>
+              <option value="Recovery">Recovery</option>
+            </select>
+            <button type="button" id="btn-clear-log" class="btn btn-ghost btn-sm">Clear Log</button>
+          </div>
+        </div>
+        <div id="agent-log-feed" class="panel log-feed" aria-live="polite"></div>
+      </section>
+
+      <!-- 7. SETTINGS -->
+      <section id="screen-settings" class="screen" aria-labelledby="settings-heading">
+        <div class="section-header">
+          <div>
+            <h2 id="settings-heading">Settings &amp; Privacy</h2>
+            <p class="muted">All data stays in your browser's localStorage. Optional Gemini Vision API key is never committed or shared.</p>
+          </div>
+        </div>
+
+        <div class="settings-grid">
+          <div class="panel">
+            <h3>Optional Gemini Vision API Key</h3>
+            <p class="muted small">If provided, Image Agent calls Gemini Vision on uploaded photos and silently falls back to local canvas analysis on any failure.</p>
+            <div class="form-group">
+              <label for="setting-gemini-key">Gemini API Key (stored in localStorage only)</label>
+              <div class="input-with-btn">
+                <input type="password" id="setting-gemini-key" placeholder="AIza...">
+                <button type="button" id="btn-toggle-key-vis" class="btn btn-ghost btn-sm">Show</button>
+              </div>
+            </div>
+            <div class="action-row">
+              <button type="button" id="btn-save-key" class="btn btn-primary btn-sm">Save Key</button>
+              <button type="button" id="btn-clear-key" class="btn btn-danger-outline btn-sm">Clear Key</button>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h3>Appearance</h3>
+            <p class="muted small">Switch between crisp Light mode and high-contrast Dark mode.</p>
+            <div class="theme-toggle-row">
+              <label for="setting-theme-toggle">Dark Mode</label>
+              <input type="checkbox" id="setting-theme-toggle" class="toggle-switch">
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Datalist for Color Autocomplete -->
+    <datalist id="color-suggestions">
+      <option value="Black">
+      <option value="White">
+      <option value="Silver">
+      <option value="Grey">
+      <option value="Blue">
+      <option value="Navy">
+      <option value="Red">
+      <option value="Green">
+      <option value="Yellow">
+      <option value="Orange">
+      <option value="Purple">
+      <option value="Pink">
+      <option value="Brown">
+      <option value="Gold">
+      <option value="Beige">
+    </datalist>
+
+    <!-- Toast Container -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+  </div>
+
+  <!-- Plain script tags in dependency order (works via file://) -->
+  <script src="js/storage.js"></script>
+  <script src="js/imageAgent.js"></script>
+  <script src="js/matcher.js"></script>
+  <script src="js/agents.js"></script>
+  <script src="js/demo.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
