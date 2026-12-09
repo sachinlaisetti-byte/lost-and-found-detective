@@ -40,3 +40,15 @@
 > 4. **EFFICIENCY AND CODE QUALITY**: the matcher compares only the new report against opposite-type reports; debounce text inputs; cap the log at 200 entries; keep one global namespace (`window.LFD`); put all weights and thresholds in a `constants.js` file; add short JSDoc comments to every function; no dead code.
 > 5. **README.md & PROMPTS.md**: `README.md` must have Chosen Vertical, Problem, Approach and Logic, How the Solution Works, Assumptions, Security, Accessibility, Testing, How to Run, How AI Was Used, Future Scope. Update `PROMPTS.md` with this prompt.
 
+## Final Polish & Image Color Fix Prompt
+
+> Improve the project without changing the tech stack (plain HTML/CSS/JS) and without breaking anything that works now:
+> 1. Image Agent: fix color detection so it ignores background and picks the dominant item color (the gold Titan watch was read as "Red"). Show a confidence value.
+> 2. Security: escape all user input before rendering it (no XSS), validate file type and size for photos, never store API keys in code, and add a Content-Security-Policy meta tag.
+> 3. Accessibility: labels on all inputs, keyboard navigation, visible focus, ARIA live region for the Agent Activity Log, alt text, good contrast.
+> 4. Testing: expand `tests/tests.html` with tests for matching scores, synonyms, verifier (3 wrong answers locks the claim), and input escaping. Show pass/fail counts.
+> 5. Code quality: split large functions, add comments, remove dead code, and use constants for thresholds.
+> 6. Efficiency: debounce the log rendering and avoid re-rendering unchanged items.
+> 7. Update `README.md` and `PROMPTS.md`. Keep the repo under 10 MB.
+
+

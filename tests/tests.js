@@ -389,6 +389,13 @@
     assertEqual(logs[0].message, 'Entry #35', 'Oldest entries should be trimmed FIFO');
   });
 
+  test('25. Image Agent: ignores light background, detects Gold watch color, and returns confidence', async function () {
+    const goldWatchSvg = LFD.Demo.generateCategorySvgDataUri('Watch', 'Gold');
+    const info = await ImageAgent.extractColorAndHistogram(goldWatchSvg);
+    assertEqual(info.color, 'Gold', 'Expected Gold watch color, got ' + info.color);
+    assertTrue(typeof info.confidence === 'number' && info.confidence > 50 && info.confidence <= 100, 'Expected confidence 51-100, got ' + info.confidence);
+  });
+
   /**
    * Executes all registered tests while preserving prior localStorage state, then renders results.
    */

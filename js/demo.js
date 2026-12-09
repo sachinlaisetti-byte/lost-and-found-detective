@@ -21,7 +21,7 @@
     Purple: '#7c3aed',
     Pink: '#db2777',
     Brown: '#78350f',
-    Gold: '#b45309',
+    Gold: '#d4af37',
     Beige: '#b89f78'
   };
 

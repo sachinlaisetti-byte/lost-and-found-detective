@@ -18,6 +18,8 @@
     selectedMatchId: null,
     lastVerifyResult: null,
     logFilter: 'all',
+    lastDashboardSig: '',
+    lastMatchesSig: '',
     draftPhotos: {
       lost: { dataUrl: '', histogram: null },
       found: { dataUrl: '', histogram: null }
@@ -838,7 +840,10 @@
         previewImg.src = compressed.dataUrl;
         const detectedParts = [];
         if (analysis.category) detectedParts.push('Category: ' + analysis.category);
-        if (analysis.color) detectedParts.push('Color: ' + analysis.color);
+        if (analysis.color) {
+          const conf = analysis.colorConfidence ? ' (' + analysis.colorConfidence + '% conf)' : '';
+          detectedParts.push('Color: ' + analysis.color + conf);
+        }
         if (analysis.brand) detectedParts.push('Brand: ' + analysis.brand);
         statusPill.textContent =
           'Image Agent (' +
@@ -1251,11 +1256,13 @@
    * Hooks LogPipeline so incoming agent messages stream sequentially into the UI.
    */
   function initLiveLogPipeline() {
+    const debouncedDashboardRefresh = Storage.debounce(function () {
+      if (state.activeTab === 'dashboard') renderDashboard();
+    }, 150);
+
     Agents.LogPipeline.setRenderer(function (entry) {
       updateBadges();
-      if (state.activeTab === 'dashboard') {
-        renderDashboard();
-      }
+      debouncedDashboardRefresh();
       if (state.activeTab === 'agent-log') {
         const feed = document.getElementById('agent-log-feed');
         if (!feed) return;

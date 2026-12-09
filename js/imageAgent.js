@@ -26,7 +26,7 @@
     { name: 'Purple', rgb: [147, 51, 234] },
     { name: 'Pink', rgb: [236, 72, 153] },
     { name: 'Brown', rgb: [120, 74, 42] },
-    { name: 'Gold', rgb: [212, 175, 55] },
+    { name: 'Gold', rgb: [204, 153, 34] },
     { name: 'Beige', rgb: [214, 196, 168] }
   ];
 
@@ -151,15 +151,21 @@
     const decoded = decodeURIComponent(svgDataUrl.split(',')[1] || '');
     const matches = decoded.match(/#[0-9a-fA-F]{6}/g) || [];
     const counts = new Array(NAMED_COLORS.length).fill(0);
+    let subjectWeight = 0;
     for (let i = 0; i < matches.length; i++) {
       const hex = matches[i].slice(1);
       const r = parseInt(hex.slice(0, 2), 16);
       const g = parseInt(hex.slice(2, 4), 16);
       const b = parseInt(hex.slice(4, 6), 16);
       const idx = nearestNamedColorIndex([r, g, b]);
-      const isBg = r > 235 && g > 235 && b > 235;
-      counts[idx] += isBg ? 0.25 : 2;
-      hist[idx] += isBg ? 0.25 : 2;
+      const isBg = r > 228 && g > 228 && b > 218;
+      if (!isBg) {
+        counts[idx] += 2;
+        hist[idx] += 2;
+        subjectWeight += 2;
+      } else {
+        hist[idx] += 0.2;
+      }
     }
     let bestIdx = 3;
     let bestVal = -1;
@@ -169,16 +175,19 @@
         bestIdx = j;
       }
     }
+    const confidence = subjectWeight > 0 ? Math.min(99, Math.round((bestVal / subjectWeight) * 100)) : 40;
     return {
       color: NAMED_COLORS[bestIdx].name,
+      confidence: confidence,
       histogram: normalizeHistogram(hist)
     };
   }
 
   /**
-   * Quantizes pixels on an HTMLImageElement via a 48x48 offscreen canvas.
+   * Quantizes pixels on an HTMLImageElement via a 48x48 offscreen canvas,
+   * ignoring border/studio background pixels and weighting the center subject.
    * @param {HTMLImageElement} img - Loaded image element.
-   * @returns {{ color: string, histogram: number[] }} Dominant named color and histogram.
+   * @returns {{ color: string, confidence: number, histogram: number[] }} Dominant named color, confidence, and histogram.
    */
   function extractFromCanvas(img) {
     const size = 48;
@@ -189,27 +198,51 @@
     ctx.drawImage(img, 0, 0, size, size);
     const data = ctx.getImageData(0, 0, size, size).data;
 
+    // Estimate background color from outer 2px border
+    let bgR = 0, bgG = 0, bgB = 0, bgCount = 0;
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        if (x < 2 || x >= size - 2 || y < 2 || y >= size - 2) {
+          const off = (y * size + x) * 4;
+          if (data[off + 3] >= 32) {
+            bgR += data[off];
+            bgG += data[off + 1];
+            bgB += data[off + 2];
+            bgCount += 1;
+          }
+        }
+      }
+    }
+    const avgBg = bgCount > 0 ? [bgR / bgCount, bgG / bgCount, bgB / bgCount] : [255, 255, 255];
+
     const hist = new Array(NAMED_COLORS.length).fill(0);
-    const nonBgCounts = new Array(NAMED_COLORS.length).fill(0);
-    let totalNonBg = 0;
+    const subjectCounts = new Array(NAMED_COLORS.length).fill(0);
+    let totalSubjectWeight = 0;
 
-    for (let i = 0; i < data.length; i += 4) {
-      const a = data[i + 3];
-      if (a < 32) continue;
-      const r = data[i];
-      const g = data[i + 1];
-      const b = data[i + 2];
-      const idx = nearestNamedColorIndex([r, g, b]);
-      hist[idx] += 1;
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const i = (y * size + x) * 4;
+        const a = data[i + 3];
+        if (a < 32) continue;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        const idx = nearestNamedColorIndex([r, g, b]);
+        hist[idx] += 1;
 
-      const isBackdrop = r > 238 && g > 238 && b > 238;
-      if (!isBackdrop) {
-        nonBgCounts[idx] += 1;
-        totalNonBg += 1;
+        const isNearWhite = r > 232 && g > 232 && b > 224;
+        const isNearBg = colorDistanceSq([r, g, b], avgBg) < 1600;
+        if (!isNearWhite && !isNearBg) {
+          const inCenter = x >= 10 && x < size - 10 && y >= 10 && y < size - 10;
+          const weight = inCenter ? 2 : 1;
+          subjectCounts[idx] += weight;
+          totalSubjectWeight += weight;
+        }
       }
     }
 
-    const sourceCounts = totalNonBg >= 20 ? nonBgCounts : hist;
+    const sourceCounts = totalSubjectWeight >= 20 ? subjectCounts : hist;
+    const denom = totalSubjectWeight >= 20 ? totalSubjectWeight : (hist.reduce(function (a, b) { return a + b; }, 0) || 1);
     let bestIdx = 0;
     let bestCount = -1;
     for (let j = 0; j < sourceCounts.length; j++) {
@@ -219,8 +252,10 @@
       }
     }
 
+    const confidence = bestCount > 0 ? Math.min(99, Math.round((bestCount / denom) * 100)) : 0;
     return {
       color: bestCount > 0 ? NAMED_COLORS[bestIdx].name : 'Grey',
+      confidence: confidence,
       histogram: normalizeHistogram(hist)
     };
   }
@@ -491,6 +526,7 @@
     const localResult = {
       category: guessCategoryFromText(combinedText),
       color: pixelInfo.color || '',
+      colorConfidence: typeof pixelInfo.confidence === 'number' ? pixelInfo.confidence : 0,
       brand: guessBrandFromText(combinedText),
       features: '',
       histogram: pixelInfo.histogram,
@@ -503,6 +539,7 @@
         return {
           category: geminiResult.category || localResult.category,
           color: geminiResult.color || localResult.color,
+          colorConfidence: localResult.colorConfidence,
           brand: geminiResult.brand || localResult.brand,
           features: geminiResult.features || '',
           histogram: localResult.histogram,
